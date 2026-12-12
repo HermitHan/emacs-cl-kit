@@ -132,6 +132,74 @@ class InstallerTest(unittest.TestCase):
         self.assertIn('无需更新', self.run_installer())
         self.assertEqual(before, (pref.stat().st_mtime_ns, manifest.stat().st_mtime_ns, self.backup()))
 
+    def test_gptel_preferences_seed_once_and_respect_deletion(self):
+        name = 'gptel-preferences.md'
+        template, pref = self.payload/name, self.target/name
+        template.write_text('defaults')
+        self.run_installer()
+        self.assertEqual(pref.read_bytes(), template.read_bytes())
+        state = self.target/'var/portable-install.json'
+        self.assertNotIn(name, json.loads(state.read_bytes())['files'])
+        bootstrap = self.backup()
+        pref.write_text('个人偏好')
+        pref.chmod(0o600)
+        template.write_text('new defaults')
+        self.assertIn('无需更新', self.run_installer())
+        self.assertIn(name, self.run_installer('--restore', str(bootstrap), ok=False))
+        self.assertEqual(pref.read_text(), '个人偏好')
+        self.assertEqual(pref.stat().st_mode & 0o777, 0o600)
+        pref.unlink()
+        self.assertIn('无需更新', self.run_installer('--adopt'))
+        self.assertFalse(pref.exists())
+
+    def test_migrate_legacy_gptel_preferences_and_restore(self):
+        name = 'gptel-preferences.md'
+        (self.payload/name).write_bytes(b'defaults')
+        for personal in (b'edited', None):
+            with self.subTest(personal=personal):
+                self.target = self.root/('edited' if personal else 'deleted')
+                self.run_installer('--config-only')
+                state = self.target/'var/portable-install.json'
+                legacy = json.loads(state.read_bytes())
+                legacy['files'][name] = hashlib.sha256(b'defaults').hexdigest()
+                original = json.dumps(legacy).encode()
+                state.write_bytes(original)
+                pref = self.target/name
+                if personal is None:
+                    pref.unlink()
+                else:
+                    pref.write_bytes(personal)
+                self.run_installer('--dry-run', '--config-only')
+                self.assertEqual(state.read_bytes(), original)
+                first = self.backup()
+                self.run_installer('--config-only')
+                backup, = (p for p in first.parent.iterdir() if p.is_dir() and p != first)
+                files = json.loads((backup/'transaction.json').read_bytes())['files']
+                self.assertEqual(set(files), {'var/portable-install.json'})
+                self.assertNotIn(name, json.loads(state.read_bytes())['files'])
+                self.assertIn('无需更新', self.run_installer('--config-only'))
+                self.run_installer('--restore', str(backup))
+                self.assertEqual(state.read_bytes(), original)
+                self.assertEqual(pref.read_bytes() if pref.exists() else None, personal)
+
+    def test_existing_gptel_preferences_survive_adopt_and_restore(self):
+        name = 'gptel-preferences.md'
+        (self.payload/name).write_text('defaults')
+        self.target.mkdir()
+        pref = self.target/name
+        pref.write_bytes(b'')
+        (self.target/'init.el').write_text('old config')
+        self.assertNotIn(name, self.run_installer(ok=False))
+        self.run_installer('--adopt')
+        self.assertEqual(pref.read_bytes(), b'')
+        pref.write_text('my changes')
+        self.run_installer('--restore', str(self.backup()))
+        self.assertEqual(pref.read_text(), 'my changes')
+        self.assertEqual((self.target/'init.el').read_text(), 'old config')
+        pref.unlink()
+        pref.symlink_to(self.payload/name)
+        self.assertIn(name, self.run_installer('--adopt', ok=False))
+
     def test_old_default_adopt_and_restore_preserve_unmanaged(self):
         self.target.mkdir()
         (self.target/'init.el').write_text("(setq slime-default-lisp 'my-lispworks)\n")

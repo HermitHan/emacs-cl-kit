@@ -18,7 +18,8 @@ import time
 ROOT = Path(__file__).resolve().parent.parent
 STATE = "var/portable-install.json"
 PREF = "var/slime-default-lisp"
-TOP = {".agignore", ".dir-locals.el", "early-init.el", "init.el", "gptel-preferences.md",
+GPTEL_PREF = "gptel-preferences.md"
+TOP = {".agignore", ".dir-locals.el", "early-init.el", "init.el", GPTEL_PREF,
        "配置阅读指南.org", "README.md", "LICENSE", "COPYING.org-examples", "test-startup.sh"}
 PROGRAMS = (("sbcl", "sbcl"), ("my-lispworks", "my-lispworks"), ("lispworks", "lispworks"),
             ("han-lispworks", "han-lispworks"), ("cmucl", "lisp"), ("ccl", "ccl"))
@@ -222,11 +223,18 @@ def reject_compiled_config(target, wanted):
 def plan(target, args):
     wanted = payload()
     reject_compiled_config(target, wanted)
-    prev = registry(read_optional(checked_file(target, STATE, True)))
-    files = {rel: sha(data) for rel, data in wanted.items()}
+    state = read_optional(checked_file(target, STATE, True))
+    prev = registry(state)
+    files = {}
     conflicts, changes = [], {}
     for rel, data in wanted.items():
         p = checked_file(target, rel)
+        # 仅首次安装时补缺。旧版记录中的个人偏好也停止追踪，保留用户主动删除的状态。
+        if rel == GPTEL_PREF:
+            if state is None and not p.exists():
+                changes[rel] = (None, data, None)
+            continue
+        files[rel] = sha(data)
         current = read_optional(p)
         if current == data:
             continue

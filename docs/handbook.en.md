@@ -61,6 +61,8 @@ Submitting a candidate in the REPL changes the running definition immediately. I
 
 ## Customize, update and restore
 
+**Keep your preferences across updates.** On the first install, the installer creates `gptel-preferences.md` from the template only if the file is missing. This installer preserves existing preferences when upgrading from older versions, even with `--adopt`. Empty or delete the file to turn off personal preferences. Updates leave it empty or absent. To reuse your preferences on another machine, copy the file separately.
+
 | What you want to change | Where to look |
 | --- | --- |
 | Global keys and the order in which modules load | In the installed directory, `early-init.el` handles early startup and `init.el` loads the modules and defines personal key translations. [Key definitions](../payload/init.el) · [Module guide (Chinese)](../payload/配置阅读指南.org) |
